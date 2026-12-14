@@ -50,8 +50,9 @@ VGN S99 键盘监控及双设备托盘为当前源码新增功能，发布包支
 | 罗技 MX Master 3S（Logi Bolt） | `046D:C548` | 已实机读取真实电量 |
 | 罗技 MX Master 3S（蓝牙） | `046D:B034` | 已实机读取真实电量 |
 | VGN S99（2.4G） | `320F:5088` | 已实机读取真实电量；不承诺同 VID/PID 的其他型号 |
+| 杜伽 DURGOD K320w（USB / 2.4G） | `2F68:0082` | 已实机读取 `100%`（充满态）；严格匹配产品名 `DURGOD-K320w`，放电/充电转换待实机验证 |
 
-可同时展示一只自动选中的受支持鼠标与一把 VGN S99 键盘。多个鼠标接口并存时分别读取并选择有响应的设备；同一 Bolt 接收器配对多只 MX Master 3S 时优先查询上次选中的槽位，返回第一只有效响应的鼠标。同型号雷柏接收器按 Windows 设备容器关联输入集合，无法明确关联时不跨接收器猜测。多个 S99 接收器仍拒绝自动选择，不影响鼠标监控。Bolt 动态发现配对槽位，蓝牙直接访问设备；均动态查询型号及电量功能，仅展示 MX Master 3S。S99 严格匹配产品名、VID/PID、厂商集合与报告格式，不支持其蓝牙或有线模式。未覆盖的设备不会使用猜测命令尝试读取。
+可同时展示一只自动选中的受支持鼠标与一把受支持键盘（VGN S99 或 DURGOD K320w）。多个鼠标或键盘接口并存时分别读取并选择有响应的设备；同一 Bolt 接收器配对多只 MX Master 3S 时优先查询上次选中的槽位，返回第一只有效响应的鼠标。同型号雷柏接收器按 Windows 设备容器关联输入集合，无法明确关联时不跨接收器猜测。多个受支持键盘并存时优先保持上次选中的设备。Bolt 动态发现配对槽位，蓝牙直接访问设备；均动态查询型号及电量功能，仅展示 MX Master 3S。S99 严格匹配产品名、VID/PID、厂商集合与报告格式，不支持其蓝牙或有线模式；DURGOD K320w 严格匹配产品名 `DURGOD-K320w` 与 `FFC2:0002` 接口，不支持有线版 K320、蓝牙或未验证的独立 2.4G 接收器 PID。未覆盖的设备不会使用猜测命令尝试读取。
 
 2026-10-23，本机应用同时读取到 S99 `54%` 和 MX Master 3S `95%`，并验证了 60 秒自动刷新及三种托盘模式的重启恢复。已通过应用自身截图检查 200% 缩放下的深浅色设置面板；设置控件的实际点击切换尚未完成自动化验证。
 
@@ -97,14 +98,16 @@ Set-Location powerui
 .\build.ps1 -IncludeProbe
 .\artifacts\portable\PowerUI.Probe.exe
 .\artifacts\portable\PowerUI.Probe.exe --mouse
+.\artifacts\portable\PowerUI.Probe.exe --keyboard
 .\artifacts\portable\PowerUI.Probe.exe --listen
 .\artifacts\portable\PowerUI.Probe.exe --logitech
 .\artifacts\portable\PowerUI.Probe.exe --vgn-battery
+.\artifacts\portable\PowerUI.Probe.exe --durgod-battery
 ```
 
 诊断工具仅按需构建，不随单文件便携包分发。
 
-无参数只读枚举雷柏、罗技和 VGN HID 描述符；`--mouse` 使用应用相同的鼠标自动选择逻辑，输出所选型号、有效状态及电量；`--listen` 最多等待 8 秒，只解析雷柏电量报告。`--logitech` 对单个严格匹配的 Bolt 或 MX Master 3S 蓝牙接口进行只读 HID++ 查询，最多使用 8 秒预算。`--vgn` 仅枚举，`--vgn-battery` 只读查询严格匹配的 S99 2.4G 接收器电量。诊断不输出设备路径或序列号。
+无参数只读枚举雷柏、罗技、VGN 和杜伽 HID 描述符；`--mouse` 与 `--keyboard` 使用应用相同的自动选择逻辑，输出所选型号、有效状态及电量；`--listen` 最多等待 8 秒，只解析雷柏电量报告。`--logitech` 对单个严格匹配的 Bolt 或 MX Master 3S 蓝牙接口进行只读 HID++ 查询，最多使用 8 秒预算。`--vgn` 仅枚举，`--vgn-battery` 只读查询严格匹配的 S99 2.4G 接收器电量，`--durgod-battery` 只读查询严格匹配的 DURGOD K320w 电量。诊断不输出设备路径或序列号。
 
 `--query` 是实验性诊断选项，会向严格匹配的鼠标接收器发送固件/电量只读请求。其 ACK 行为尚未验证通过，常规托盘应用不使用该路径，不推荐普通用户排障时运行。
 

@@ -70,6 +70,7 @@ namespace PowerUI
                         string path = Marshal.PtrToStringUni(IntPtr.Add(detail, 4));
                         if (path.IndexOf("vid_24ae", StringComparison.OrdinalIgnoreCase) < 0
                             && path.IndexOf("vid_320f", StringComparison.OrdinalIgnoreCase) < 0
+                            && path.IndexOf("vid_2f68", StringComparison.OrdinalIgnoreCase) < 0
                             && path.IndexOf("vid_046d", StringComparison.OrdinalIgnoreCase) < 0
                             && path.IndexOf("vid&02046d", StringComparison.OrdinalIgnoreCase) < 0
                             && path.IndexOf("vid&0002046d", StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -86,7 +87,7 @@ namespace PowerUI
                             attributes.Size = Marshal.SizeOf(attributes);
                             if (!HidNative.HidD_GetAttributes(handle, ref attributes)
                                 || (attributes.VendorId != 0x24ae && attributes.VendorId != 0x046d
-                                    && attributes.VendorId != 0x320f)) continue;
+                                    && attributes.VendorId != 0x320f && attributes.VendorId != 0x2f68)) continue;
                             var device = new HidDevice();
                             device.Path = path;
                             var containerKey = new HidNative.PropertyKey { FormatId = new Guid("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), PropertyId = 2 };

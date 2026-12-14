@@ -27,6 +27,25 @@ namespace PowerUI
                         reading.Percent < 0 ? "unknown" : reading.Percent + "%", reading.Charging, reading.HasStatus);
                     return reading.HasStatus ? 0 : 4;
                 }
+                if (args.Length == 1 && args[0] == "--keyboard")
+                {
+                    Console.WriteLine("Auto-selecting a supported keyboard using read-only battery responses; no settings changed.");
+                    var reading = DeviceBattery.Read(5000, keyboard: true, trace: Console.WriteLine);
+                    if (reading == null) { Console.WriteLine("No supported keyboard returned a valid battery response."); return 4; }
+                    Console.WriteLine("Selected={0:X4}:{1:X4} Device={2} Battery={3} Charging={4} HasStatus={5}",
+                        reading.ReceiverVid, reading.ReceiverPid, reading.DeviceName ?? "Keyboard",
+                        reading.Percent < 0 ? "unknown" : reading.Percent + "%", reading.Charging, reading.HasStatus);
+                    return reading.HasStatus ? 0 : 4;
+                }
+                if (args.Length == 1 && args[0] == "--durgod-battery")
+                {
+                    var keyboards = HidDevice.EnumerateSupported().FindAll(DurgodBattery.IsSupported);
+                    if (keyboards.Count != 1) throw new InvalidOperationException("Expected exactly one matched DURGOD K320w interface.");
+                    var reading = DurgodBattery.Read(keyboards[0], 2000, Console.WriteLine);
+                    Console.WriteLine("Device={0} Battery={1} Charging={2} ReadAtUtc={3:o}",
+                        reading.DeviceName, reading.Percent < 0 ? "unknown" : reading.Percent + "%", reading.Charging, reading.ReadAtUtc);
+                    return 0;
+                }
                 if (args.Length == 1 && args[0] == "--vgn-battery")
                 {
                     var keyboards = HidDevice.EnumerateSupported().FindAll(VgnBattery.IsSupported);
@@ -71,7 +90,7 @@ namespace PowerUI
                     return 0;
                 }
                 bool vgn = args.Length == 1 && args[0] == "--vgn";
-                if (args.Length != 0 && !vgn) throw new ArgumentException("Usage: PowerUI.Probe.exe [--mouse|--listen|--query|--logitech|--vgn|--vgn-battery|--vgn-listen [seconds]]");
+                if (args.Length != 0 && !vgn) throw new ArgumentException("Usage: PowerUI.Probe.exe [--mouse|--keyboard|--listen|--query|--logitech|--vgn|--vgn-battery|--vgn-listen [seconds]|--durgod-battery]");
                 var devices = HidDevice.EnumerateSupported();
                 Console.WriteLine("HID interfaces: {0}; supported vendor paths: {1}; inaccessible paths: {2}; last open error: {3}",
                     HidDevice.InterfaceCount, HidDevice.SupportedPathCount, HidDevice.InaccessibleCount, HidDevice.LastOpenError);

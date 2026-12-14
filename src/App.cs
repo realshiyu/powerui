@@ -263,7 +263,7 @@ namespace PowerUI
         }
 
         private T Control<T>(string name) where T : class { return (T)window.FindName(name); }
-        private string Model { get { return keyboard ? state.DeviceName ?? "VGN S99" : !mouseDeviceDetected ? "等待活动鼠标" : state.ReceiverVid == 0x046d ? state.DeviceName ?? "罗技鼠标"
+        private string Model { get { return keyboard ? state.DeviceName ?? (state.ReceiverVid == 0x2f68 ? "DURGOD K320w" : state.ReceiverVid == 0x320f ? "VGN S99" : "无线键盘") : !mouseDeviceDetected ? "等待活动鼠标" : state.ReceiverVid == 0x046d ? state.DeviceName ?? "罗技鼠标"
             : state.ReceiverPid == 0x1421 ? "雷柏 VT3S MAX" : state.ReceiverPid == 0x1417 ? "雷柏 VT3 MAX" : "无线鼠标"; } }
         private TimeSpan QueryInterval { get { return TimeSpan.FromMinutes(state.QueryIntervalMinutes); } }
         private TimeSpan ReadingLifetime { get { return TimeSpan.FromMinutes(Math.Max(5, state.QueryIntervalMinutes + 1)); } }
@@ -429,7 +429,8 @@ namespace PowerUI
             Control<TextBlock>("AppTitle").Text = keyboard ? "PowerUI · 键盘" : "PowerUI · 鼠标";
             Control<TextBlock>("DeviceGlyph").Text = keyboard ? "\uE765" : "\uE962";
             Control<TextBlock>("Connection").Text = state.ReceiverVid == 0x046d
-                ? (state.ReceiverPid == 0xb034 ? "蓝牙" : "Logi Bolt · 2.4G 无线") : "2.4G 无线";
+                ? (state.ReceiverPid == 0xb034 ? "蓝牙" : "Logi Bolt · 2.4G 无线")
+                : state.ReceiverVid == 0x2f68 ? "USB / 2.4G" : "2.4G 无线";
             Control<TextBlock>("Battery").Text = label;
             Control<TextBlock>("Percent").Visibility = recent ? Visibility.Visible : Visibility.Collapsed;
             Control<TextBlock>("Charging").Visibility = ChargingRecent ? Visibility.Visible : Visibility.Collapsed;

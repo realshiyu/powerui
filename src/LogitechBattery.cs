@@ -123,13 +123,31 @@ namespace PowerUI
             if (updateDevices != null) updateDevices(all);
             if (keyboard)
             {
-                var keyboards = all.Where(VgnBattery.IsSupported).ToList();
-                if (keyboards.Count != 1) throw new IOException(keyboards.Count == 0
-                    ? "No supported keyboard interface is accessible." : "Multiple S99 receivers found; refusing ambiguous selection.");
-                if (canQuery != null && !canQuery(keyboards[0])) return Skipped(keyboards[0]);
-                var reading = VgnBattery.Read(keyboards[0], timeoutMilliseconds, null);
-                reading.DeviceId = keyboards[0].Identity;
-                return reading;
+                var keyboards = all.Where(d => VgnBattery.IsSupported(d) || DurgodBattery.IsSupported(d)).ToList();
+                if (keyboards.Count == 0) throw new IOException("No supported keyboard interface is accessible.");
+                keyboards = keyboards.OrderByDescending(d => preferredId != null && d.Identity == preferredId)
+                    .ThenByDescending(d => d.VendorId == preferredVid && d.ProductId == preferredPid).ToList();
+                var pendingKeyboards = keyboards.Select(device => Task.Run(() =>
+                {
+                    try
+                    {
+                        if (canQuery != null && !canQuery(device)) return Skipped(device);
+                        var reading = DurgodBattery.IsSupported(device)
+                            ? DurgodBattery.Read(device, timeoutMilliseconds, trace)
+                            : VgnBattery.Read(device, timeoutMilliseconds, trace);
+                        reading.DeviceId = device.Identity;
+                        if (trace != null) trace(string.Format("Keyboard endpoint {0:X4}:{1:X4}: valid battery response", device.VendorId, device.ProductId));
+                        return reading;
+                    }
+                    catch (Exception error)
+                    {
+                        if (trace != null) trace(string.Format("Keyboard endpoint {0:X4}:{1:X4}: {2}", device.VendorId, device.ProductId, error.GetBaseException().Message));
+                        return null;
+                    }
+                })).ToArray();
+                Task.WaitAll(pendingKeyboards);
+                var selectedKeyboard = pendingKeyboards.Select(task => task.Result).FirstOrDefault(reading => reading != null && !reading.QuerySkipped);
+                return selectedKeyboard ?? pendingKeyboards.Select(task => task.Result).FirstOrDefault(reading => reading != null);
             }
             var devices = all.Where(d => RapooBattery.IsSupported(d) || LogitechBattery.IsSupported(d)).ToList();
             if (devices.Count == 0) throw new IOException("No supported mouse interface is accessible.");
