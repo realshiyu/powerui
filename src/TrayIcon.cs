@@ -13,7 +13,11 @@ namespace PowerUI
             using (var bitmap = Render(size, percent, dark, device))
             {
                 IntPtr native = bitmap.GetHicon();
-                try { return (Icon)Icon.FromHandle(native).Clone(); }
+                try
+                {
+                    using (var temp = Icon.FromHandle(native))
+                        return (Icon)temp.Clone();
+                }
                 finally { DesktopNative.DestroyIcon(native); }
             }
         }

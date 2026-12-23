@@ -85,8 +85,8 @@ namespace PowerUI
                     if (GetRawInputDeviceInfo(header.Device, 0x20000007, null, ref length) == uint.MaxValue || length == 0) return -1;
                     var path = new StringBuilder((int)length);
                     if (GetRawInputDeviceInfo(header.Device, 0x20000007, path, ref length) == uint.MaxValue) return -1;
-                    identities.TryGetValue(CollectionPath(path.ToString()), out identity);
-                    sources[header.Device] = identity;
+                    if (identities.TryGetValue(CollectionPath(path.ToString()), out identity) && identity != null)
+                        sources[header.Device] = identity;
                 }
                 if (identity == null || !identity.EndsWith(header.Type == 1 ? ":keyboard" : ":mouse", StringComparison.Ordinal))
                 { UnmappedInputs++; return -1; }

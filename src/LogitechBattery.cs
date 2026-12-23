@@ -145,9 +145,8 @@ namespace PowerUI
                         return null;
                     }
                 })).ToArray();
-                Task.WaitAll(pendingKeyboards);
-                var selectedKeyboard = pendingKeyboards.Select(task => task.Result).FirstOrDefault(reading => reading != null && !reading.QuerySkipped);
-                return selectedKeyboard ?? pendingKeyboards.Select(task => task.Result).FirstOrDefault(reading => reading != null);
+                var selectedKeyboard = WaitPreferred(pendingKeyboards);
+                return selectedKeyboard;
             }
             var devices = all.Where(d => RapooBattery.IsSupported(d) || LogitechBattery.IsSupported(d)).ToList();
             if (devices.Count == 0) throw new IOException("No supported mouse interface is accessible.");
@@ -172,13 +171,32 @@ namespace PowerUI
                     return null;
                 }
             })).ToArray();
-            Task.WaitAll(pending);
-            var selected = pending.Select(task => task.Result).FirstOrDefault(reading => reading != null && !reading.QuerySkipped);
-            if (selected != null) return selected;
+            var selected = WaitPreferred(pending);
+            if (selected != null && !selected.QuerySkipped) return selected;
             // Receiver detection identifies the model, but never invents a fresh battery/status reading.
             var detected = devices.FirstOrDefault(RapooBattery.IsSupported);
-            return detected == null ? pending.Select(task => task.Result).FirstOrDefault(reading => reading != null) : new BatteryReading { Percent = -1, HasStatus = false,
+            return detected == null ? selected : new BatteryReading { Percent = -1, HasStatus = false,
                 ReceiverVid = detected.VendorId, ReceiverPid = detected.ProductId, DeviceId = detected.Identity };
+        }
+
+        private static BatteryReading WaitPreferred(Task<BatteryReading>[] tasks)
+        {
+            var remaining = tasks.Cast<Task>().ToList();
+            while (remaining.Count > 0)
+            {
+                bool prefixDone = true;
+                for (int i = 0; i < tasks.Length; i++)
+                {
+                    if (!tasks[i].IsCompleted) { prefixDone = false; break; }
+                    var result = tasks[i].Result;
+                    if (result != null && !result.QuerySkipped) return result;
+                }
+                if (prefixDone) break;
+                int finished = Task.WaitAny(remaining.ToArray());
+                remaining.RemoveAt(finished);
+            }
+            var selected = tasks.Select(task => task.Result).FirstOrDefault(reading => reading != null && !reading.QuerySkipped);
+            return selected ?? tasks.Select(task => task.Result).FirstOrDefault(reading => reading != null);
         }
 
         private static BatteryReading Skipped(HidDevice device)

@@ -60,7 +60,11 @@ namespace PowerUI
             if (response == null || length < 10 || response[0] != 0 || response[1] != 0x83 || response[2] != 0x07 || response[3] != 0xe3)
                 return null;
             if (trace != null) trace("RX battery response: " + BitConverter.ToString(response, 0, Math.Min(length, 16)));
-            if (response[7] != 0) throw new IOException("DURGOD K320w returned dongle state instead of battery status.");
+            if (response[7] != 0)
+            {
+                if (trace != null) trace("RX ignored dongle state packet: " + BitConverter.ToString(response, 0, Math.Min(length, 16)));
+                return null;
+            }
             byte percent = response[8];
             byte state = response[9];
             if (percent > 100 || (state != 1 && state != 2 && state != 4))

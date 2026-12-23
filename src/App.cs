@@ -28,6 +28,9 @@ namespace PowerUI
         private readonly DispatcherTimer refreshTimer, statusTimer, deviceTimer;
         private AppState state;
         private bool busy, disposed, settingsOpen, freshThisRun, statusFreshThisRun, dark, initializing = true;
+        private bool settingsReadOnly, taskbarDark, startupEnabled;
+        private int retryStep;
+        private static readonly int[] RetryDelaySeconds = { 10, 30, 60 };
         private string readError, saveError;
         private Icon icon;
         private string iconLabel;
@@ -147,7 +150,7 @@ namespace PowerUI
                 state = new AppState();
                 string backup = statePath + ".invalid-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
                 try { File.Copy(statePath, backup); }
-                catch (Exception) { saveError = "设置文件损坏且无法备份，暂不保存设置"; }
+                catch (Exception) { settingsReadOnly = true; saveError = "设置文件损坏且无法备份，暂不保存设置"; }
             }
             if (!keyboard) trayDisplay = state.TrayDisplay;
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("Shell.xaml"))
@@ -179,7 +182,9 @@ namespace PowerUI
             Control<Slider>("Threshold").Value = state.Threshold;
             Control<CheckBox>("SkipIdleQueries").IsChecked = state.SkipIdleQueries;
             Control<Slider>("IdleMinutes").Value = state.IdleMinutes;
-            Control<CheckBox>("Startup").IsChecked = IsStartupEnabled();
+            startupEnabled = IsStartupEnabled();
+            taskbarDark = ReadPreference("SystemUsesLightTheme", 1) == 0;
+            Control<CheckBox>("Startup").IsChecked = startupEnabled;
             foreach (int minutes in new[] { 1, 5, 10, 30 })
             {
                 var option = Control<RadioButton>("QueryInterval" + minutes);
@@ -244,6 +249,7 @@ namespace PowerUI
             ApplyTheme();
             tray.Visible = true;
             SystemEvents.UserPreferenceChanged += PreferencesChanged;
+            if (!keyboard) SystemEvents.PowerModeChanged += PowerModeChanged;
             refreshTimer = new DispatcherTimer { Interval = QueryInterval };
             refreshTimer.Tick += delegate { Refresh(); };
             refreshTimer.Start();
@@ -251,7 +257,9 @@ namespace PowerUI
             statusTimer.Tick += delegate
             {
                 Update();
-                if (!keyboard && !querySkipped && !statusFreshThisRun && DateTime.UtcNow - lastQueryAtUtc >= TimeSpan.FromSeconds(10)) Refresh();
+                if (!busy && !querySkipped && !statusFreshThisRun && retryStep > 0 && retryStep <= RetryDelaySeconds.Length
+                    && DateTime.UtcNow - lastQueryAtUtc >= TimeSpan.FromSeconds(RetryDelaySeconds[retryStep - 1]))
+                    Refresh(false, true);
             };
             statusTimer.Start();
             deviceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -268,10 +276,11 @@ namespace PowerUI
         private TimeSpan QueryInterval { get { return TimeSpan.FromMinutes(state.QueryIntervalMinutes); } }
         private TimeSpan ReadingLifetime { get { return TimeSpan.FromMinutes(Math.Max(5, state.QueryIntervalMinutes + 1)); } }
         private bool Recent { get { return freshThisRun && state.Percent >= 0 && DateTime.UtcNow - state.ReadAtUtc <= ReadingLifetime && state.ReadAtUtc <= DateTime.UtcNow; } }
-        private bool ChargingRecent { get { return statusFreshThisRun && state.Charging && DateTime.UtcNow - state.StatusAtUtc <= ReadingLifetime; } }
+        private bool ChargingRecent { get { return statusFreshThisRun && state.Charging && DateTime.UtcNow - state.StatusAtUtc <= ReadingLifetime && state.StatusAtUtc <= DateTime.UtcNow; } }
 
         private void Show()
         {
+            startupEnabled = IsStartupEnabled();
             ApplyTheme();
             Update();
             window.Show();
@@ -297,30 +306,49 @@ namespace PowerUI
             Place();
         }
 
+        private void PowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume && !disposed)
+                application.Dispatcher.BeginInvoke(new Action(HandleSystemResume));
+        }
+
+        private static void HandleSystemResume()
+        {
+            if (activity != null) activity.ForgetInputs();
+            if (mouseApp != null && !mouseApp.disposed) mouseApp.ScheduleDeviceRefresh();
+            if (keyboardApp != null && !keyboardApp.disposed) keyboardApp.ScheduleDeviceRefresh();
+        }
+
+        private void ScheduleDeviceRefresh()
+        {
+            retryStep = 0;
+            deviceTimer.Stop();
+            deviceTimer.Start();
+        }
+
         private IntPtr DeviceChanged(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (!keyboard && !disposed && message == 0x00ff)
             {
                 int kind = activity.RecordInput(lParam);
                 var monitor = kind == 0 ? mouseApp : kind == 1 ? keyboardApp : null;
-                if (monitor != null && monitor.querySkipped && !monitor.busy) monitor.Refresh();
+                if (monitor != null && !monitor.busy && (monitor.querySkipped
+                    || (!monitor.statusFreshThisRun && monitor.retryStep > 0 && DateTime.UtcNow - monitor.lastQueryAtUtc >= TimeSpan.FromSeconds(10))))
+                    monitor.Refresh();
             }
             if (!keyboard && !disposed && ((message == 0x00fe)
                 || (message == 0x0218 && (wParam.ToInt64() == 7 || wParam.ToInt64() == 0x12))))
             {
-                activity.ForgetInputs();
-                deviceTimer.Stop();
-                deviceTimer.Start();
+                HandleSystemResume();
             }
             if (message == 0x0219 && !disposed && (wParam.ToInt64() == 7 || wParam.ToInt64() == 0x8000 || wParam.ToInt64() == 0x8004))
             {
-                deviceTimer.Stop();
-                deviceTimer.Start();
+                ScheduleDeviceRefresh();
             }
             return IntPtr.Zero;
         }
 
-        private async void Refresh(bool deviceChanged = false)
+        private async void Refresh(bool deviceChanged = false, bool isRetry = false)
         {
             if (disposed) return;
             if (busy) { refreshPending |= deviceChanged; return; }
@@ -343,6 +371,7 @@ namespace PowerUI
                 if (reading != null && reading.QuerySkipped)
                 {
                     querySkipped = true;
+                    retryStep = 0;
                     freshThisRun = statusFreshThisRun = false;
                     if (!keyboard && state.DeviceId == reading.DeviceId && state.ReceiverVid == reading.ReceiverVid
                         && state.ReceiverPid == reading.ReceiverPid) mouseDeviceDetected = true;
@@ -351,6 +380,7 @@ namespace PowerUI
                 }
                 else if (reading == null)
                 {
+                    retryStep = isRetry ? Math.Min(retryStep + 1, RetryDelaySeconds.Length + 1) : 1;
                     freshThisRun = statusFreshThisRun = false;
                     mouseDeviceDetected = false;
                     readError = "暂未取得活动设备读数";
@@ -382,6 +412,7 @@ namespace PowerUI
                     state.DeviceId = reading.DeviceId;
                     if (reading.HasStatus) state.StatusAtUtc = reading.ReadAtUtc;
                     statusFreshThisRun = reading.HasStatus;
+                    retryStep = reading.HasStatus ? 0 : (isRetry ? Math.Min(retryStep + 1, RetryDelaySeconds.Length + 1) : 1);
                     if (!reading.HasStatus) freshThisRun = false;
                     mouseDeviceDetected = true;
                     readError = reading.HasStatus ? null : "设备已识别，等待电量报告";
@@ -404,6 +435,7 @@ namespace PowerUI
             }
             catch (Exception error)
             {
+                retryStep = isRetry ? Math.Min(retryStep + 1, RetryDelaySeconds.Length + 1) : 1;
                 freshThisRun = statusFreshThisRun = false;
                 mouseDeviceDetected = false;
                 readError = "暂未取得新读数";
@@ -450,12 +482,11 @@ namespace PowerUI
             initializing = true;
             foreach (TrayDisplay display in Enum.GetValues(typeof(TrayDisplay)))
                 Control<RadioButton>("Tray" + display).IsChecked = display == trayDisplay;
-            Control<CheckBox>("Startup").IsChecked = IsStartupEnabled();
+            Control<CheckBox>("Startup").IsChecked = startupEnabled;
             initializing = wasInitializing;
             tray.Visible = trayDisplay == TrayDisplay.Separate
                 || (keyboard ? trayDisplay == TrayDisplay.Keyboard : trayDisplay == TrayDisplay.Mouse);
             tray.Text = Model + " · " + (recent ? state.Percent + "%" + (ChargingRecent ? " · 充电中" : "") : ChargingRecent ? "充电中" : "电量未更新");
-            bool taskbarDark = ReadPreference("SystemUsesLightTheme", 1) == 0;
             int size = Math.Max(16, Forms.SystemInformation.SmallIconSize.Width);
             if (iconLabel != label || icon == null || iconDark != taskbarDark || iconSize != size)
             {
@@ -477,6 +508,7 @@ namespace PowerUI
 
         private void ApplyTheme()
         {
+            taskbarDark = ReadPreference("SystemUsesLightTheme", 1) == 0;
             dark = themeOverride ?? (ReadPreference("AppsUseLightTheme", 1) == 0);
             DesktopNative.PowerStatus power;
             bool saver = DesktopNative.GetSystemPowerStatus(out power) && power.Saver == 1;
@@ -528,7 +560,7 @@ namespace PowerUI
 
         private void Save()
         {
-            if (saveError == "设置文件损坏且无法备份，暂不保存设置") return;
+            if (settingsReadOnly) return;
             try { state.Save(statePath); saveError = null; }
             catch (Exception) { saveError = "无法保存设置，请将便携文件放到可写目录"; }
         }
@@ -551,14 +583,16 @@ namespace PowerUI
                     if (Control<CheckBox>("Startup").IsChecked == true) key.SetValue("PowerUI", StartupCommand);
                     else key.DeleteValue("PowerUI", false);
                 }
-                saveError = null;
+                startupEnabled = IsStartupEnabled();
+                if (!settingsReadOnly) saveError = null;
             }
             catch (Exception)
             {
+                startupEnabled = IsStartupEnabled();
                 initializing = true;
-                Control<CheckBox>("Startup").IsChecked = IsStartupEnabled();
+                Control<CheckBox>("Startup").IsChecked = startupEnabled;
                 initializing = false;
-                saveError = "开机启动设置未保存";
+                if (!settingsReadOnly) saveError = "开机启动设置未保存";
             }
             Update();
         }
@@ -607,6 +641,7 @@ namespace PowerUI
             var source = HwndSource.FromHwnd(handle);
             if (source != null) source.RemoveHook(DeviceChanged);
             if (!keyboard && activity != null) activity.Dispose();
+            if (!keyboard) SystemEvents.PowerModeChanged -= PowerModeChanged;
             SystemEvents.UserPreferenceChanged -= PreferencesChanged;
             tray.Visible = false;
             tray.ContextMenuStrip.Dispose();
